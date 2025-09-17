@@ -1,0 +1,355 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  username        String   @unique
+  email           String   @unique
+  passwordHash    String?  // Null for OAuth users
+  steamId         String?  @unique
+  avatarData      Json?    // Avatar customization data
+  profileTheme    String   @default("default")
+  bio             String?
+  isVerified      Boolean  @default(false)
+  role            Role     @default(USER)
+  privacySettings Json     @default("{}")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  lastLogin       DateTime?
+
+  // Relations
+  gameLogs        GameLog[]
+  achievements    UserAchievement[]
+  clips           Clip[]
+  speedruns       Speedrun[]
+  friends         Friend[] @relation("UserFriends")
+  friendsOf       Friend[] @relation("FriendsUser")
+  communities     CommunityMember[]
+  posts           Post[]
+  comments        Comment[]
+  notifications   Notification[]
+  createdCommunities Community[] @relation("CommunityCreator")
+
+  @@map("users")
+}
+
+model Game {
+  id              String   @id @default(cuid())
+  steamAppId      Int?     @unique
+  name            String
+  description     String?
+  coverImageUrl   String?
+  releaseDate     DateTime?
+  developer       String?
+  publisher       String?
+  genres          String[] // Array of genres
+  platforms       String[] // Array of platforms
+  metacriticScore Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  gameLogs        GameLog[]
+  achievements    Achievement[]
+  clips           Clip[]
+  speedruns       Speedrun[]
+  communities     Community[]
+
+  @@map("games")
+}
+
+model GameLog {
+  id              String   @id @default(cuid())
+  userId          String
+  gameId          String
+  status          GameStatus
+  rating          Int?     @db.SmallInt
+  review          String?
+  playtimeHours   Decimal? @db.Decimal(8, 2)
+  dateStarted     DateTime?
+  dateFinished    DateTime?
+  emojiReactions  String[] // Array of emoji reactions
+  isPublic        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game            Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, gameId])
+  @@map("game_logs")
+}
+
+model Achievement {
+  id                  String   @id @default(cuid())
+  gameId              String
+  steamAchievementId  String?
+  name                String
+  description         String?
+  iconUrl             String?
+  category            AchievementCategory
+  difficulty          AchievementDifficulty @default(NORMAL)
+  points              Int      @default(0)
+  isVerified          Boolean  @default(false)
+  createdAt           DateTime @default(now())
+
+  // Relations
+  game                Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  userAchievements    UserAchievement[]
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id                String   @id @default(cuid())
+  userId            String
+  achievementId     String
+  unlockedAt        DateTime @default(now())
+  verificationStatus VerificationStatus @default(PENDING)
+  proofUrl          String?
+  verifiedBy        String?
+  verifiedAt        DateTime?
+
+  // Relations
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement       Achievement  @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  verifiedByUser    User?        @relation("AchievementVerifier", fields: [verifiedBy], references: [id])
+
+  @@unique([userId, achievementId])
+  @@map("user_achievements")
+}
+
+model Clip {
+  id                String   @id @default(cuid())
+  userId            String
+  gameId            String?
+  title             String
+  description       String?
+  videoUrl          String
+  thumbnailUrl      String?
+  durationSeconds   Int?
+  tags              String[] // Array of meme tags
+  viewCount         Int      @default(0)
+  likeCount         Int      @default(0)
+  isPublic          Boolean  @default(true)
+  moderationStatus  ModerationStatus @default(PENDING)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game              Game?    @relation(fields: [gameId], references: [id])
+
+  @@map("clips")
+}
+
+model Speedrun {
+  id                String   @id @default(cuid())
+  userId            String
+  gameId            String
+  category          String   // Any%, 100%, No Glitch, etc.
+  timeSeconds       Int
+  videoUrl          String
+  verificationStatus VerificationStatus @default(PENDING)
+  verifiedBy        String?
+  verifiedAt        DateTime?
+  platform          String?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game              Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  verifiedByUser    User?    @relation("SpeedrunVerifier", fields: [verifiedBy], references: [id])
+
+  @@map("speedruns")
+}
+
+model Community {
+  id                String   @id @default(cuid())
+  name              String
+  description       String?
+  gameId            String?
+  avatarUrl         String?
+  memberCount       Int      @default(0)
+  isPublic          Boolean  @default(true)
+  createdBy         String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  game              Game?    @relation(fields: [gameId], references: [id])
+  createdByUser     User     @relation("CommunityCreator", fields: [createdBy], references: [id])
+  members           CommunityMember[]
+  posts             Post[]
+
+  @@map("communities")
+}
+
+model CommunityMember {
+  id                String   @id @default(cuid())
+  communityId       String
+  userId            String
+  role              CommunityRole @default(MEMBER)
+  joinedAt          DateTime @default(now())
+
+  // Relations
+  community         Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([communityId, userId])
+  @@map("community_members")
+}
+
+model Post {
+  id                String   @id @default(cuid())
+  communityId       String
+  userId            String
+  title             String?
+  content           String
+  postType          PostType @default(TEXT)
+  pollData          Json?    // For poll posts
+  likeCount         Int      @default(0)
+  commentCount      Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  community         Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comments          Comment[]
+
+  @@map("posts")
+}
+
+model Comment {
+  id                String   @id @default(cuid())
+  postId            String
+  userId            String
+  content           String
+  parentCommentId   String?
+  likeCount         Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  post              Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentComment     Comment? @relation("CommentReplies", fields: [parentCommentId], references: [id])
+  replies           Comment[] @relation("CommentReplies")
+
+  @@map("comments")
+}
+
+model Friend {
+  id                String   @id @default(cuid())
+  userId            String
+  friendId          String
+  status            FriendStatus @default(PENDING)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  user              User     @relation("UserFriends", fields: [userId], references: [id], onDelete: Cascade)
+  friend            User     @relation("FriendsUser", fields: [friendId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, friendId])
+  @@map("friends")
+}
+
+model Notification {
+  id                String   @id @default(cuid())
+  userId            String
+  type              NotificationType
+  title             String
+  message           String
+  data              Json?    // Additional data for the notification
+  isRead            Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  // Relations
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// Enums
+enum Role {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum GameStatus {
+  BACKLOG
+  PLAYING
+  FINISHED
+  ABANDONED
+}
+
+enum AchievementCategory {
+  TIME_BASED
+  GAME_SPECIFIC
+  SOCIAL
+  MEME
+  STEAM_VERIFIED
+}
+
+enum AchievementDifficulty {
+  COMMON
+  UNCOMMON
+  RARE
+  EPIC
+  LEGENDARY
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CommunityRole {
+  MEMBER
+  MODERATOR
+  ADMIN
+}
+
+enum PostType {
+  TEXT
+  POLL
+  CLIP
+  ACHIEVEMENT
+}
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+}
+
+enum NotificationType {
+  FRIEND_REQUEST
+  ACHIEVEMENT_UNLOCKED
+  NEW_CLIP
+  COMMUNITY_INVITE
+  SPEEDRUN_VERIFIED
+  GAME_LOG_LIKED
+} 
